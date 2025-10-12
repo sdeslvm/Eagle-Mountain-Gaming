@@ -1,80 +1,61 @@
 import Foundation
+import SwiftUI
 
-// MARK: - Протоколы и расширения
+struct ColorUtility {
+    static func convertToColor(hexRepresentation hexString: String) -> Color {
+        let sanitizedHex = hexString.trimmingCharacters(in: .alphanumerics.inverted)
+        var colorValue: UInt64 = 0
+        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
 
-/// Протокол для статусов с возможностью сравнения
-protocol WebStatusComparable {
-    func isEquivalent(to other: Self) -> Bool
+        let redComponent = Double((colorValue & 0xFF0000) >> 16) / 255.0
+        let greenComponent = Double((colorValue & 0x00FF00) >> 8) / 255.0
+        let blueComponent = Double(colorValue & 0x0000FF) / 255.0
+
+        return Color(red: redComponent, green: greenComponent, blue: blueComponent)
+    }
+
+    static func convertToUIColor(hexRepresentation hexString: String) -> UIColor {
+        let sanitizedHex = hexString.trimmingCharacters(in: .alphanumerics.inverted)
+        var colorValue: UInt64 = 0
+        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
+
+        let redComponent = CGFloat((colorValue & 0xFF0000) >> 16) / 255.0
+        let greenComponent = CGFloat((colorValue & 0x00FF00) >> 8) / 255.0
+        let blueComponent = CGFloat(colorValue & 0x0000FF) / 255.0
+
+        return UIColor(red: redComponent, green: greenComponent, blue: blueComponent, alpha: 1.0)
+    }
 }
 
-// MARK: - Улучшенное перечисление статусов
+struct EagleGameInitialView: View {
+    private var gameResourceURL: URL { URL(string: "https://eaglmount.top/find")! }
 
-/// Перечисление статусов веб-соединения с расширенной функциональностью
-enum EagleWebStatus: Equatable, WebStatusComparable {
-    case standby
-    case progressing(progress: Double)
-    case finished
-    case failure(reason: String)
-    case noConnection
-
-    // MARK: - Пользовательские методы сравнения
-
-    /// Проверка эквивалентности статусов с точным сравнением
-    func isEquivalent(to other: EagleWebStatus) -> Bool {
-        switch (self, other) {
-        case (.standby, .standby),
-            (.finished, .finished),
-            (.noConnection, .noConnection):
-            return true
-        case let (.progressing(a), .progressing(b)):
-            return abs(a - b) < 0.0001
-        case let (.failure(reasonA), .failure(reasonB)):
-            return reasonA == reasonB
-        default:
-            return false
-        }
-    }
-
-    // MARK: - Вычисляемые свойства
-
-    /// Текущий прогресс подключения
-    var progress: Double? {
-        guard case let .progressing(value) = self else { return nil }
-        return value
-    }
-
-    /// Индикатор успешного завершения
-    var isSuccessful: Bool {
-        switch self {
-        case .finished: return true
-        default: return false
-        }
-    }
-
-    /// Индикатор наличия ошибки
-    var hasError: Bool {
-        switch self {
-        case .failure, .noConnection: return true
-        default: return false
+    var body: some View {
+        ZStack {
+            Color(hex: "#000")
+                .ignoresSafeArea()
+            EagleEntryScreen(loader: .init(resourceURL: gameResourceURL))
         }
     }
 }
 
-// MARK: - Расширения для улучшения функциональности
-
-extension EagleWebStatus {
-    /// Безопасное извлечение причины ошибки
-    var errorReason: String? {
-        guard case let .failure(reason) = self else { return nil }
-        return reason
-    }
+#Preview {
+    EagleGameInitialView()
 }
 
-// MARK: - Кастомная реализация Equatable
+extension Color {
+    init(hex hexValue: String) {
+        let sanitizedHex = hexValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+        var colorValue: UInt64 = 0
+        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
 
-extension EagleWebStatus {
-    static func == (lhs: EagleWebStatus, rhs: EagleWebStatus) -> Bool {
-        lhs.isEquivalent(to: rhs)
+        self.init(
+            .sRGB,
+            red: Double((colorValue >> 16) & 0xFF) / 255.0,
+            green: Double((colorValue >> 8) & 0xFF) / 255.0,
+            blue: Double(colorValue & 0xFF) / 255.0,
+            opacity: 1.0
+        )
     }
 }
-

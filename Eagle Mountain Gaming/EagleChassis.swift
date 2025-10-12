@@ -1,79 +1,143 @@
-import Foundation
+import Combine
+import SwiftUI
 import WebKit
 
-class EagleWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-    private let callback: (EagleWebStatus) -> Void
-    private var didStart = false
+// MARK: - Протоколы
 
-    init(onStatus: @escaping (EagleWebStatus) -> Void) {
-        self.callback = onStatus
+/// Протокол для управления состоянием веб-загрузки
+protocol WebLoadable: AnyObject {
+    var state: EagleWebStatus { get set }
+    func setConnectivity(_ available: Bool)
+}
+
+/// Протокол для мониторинга прогресса загрузки
+protocol ProgressMonitoring {
+    func observeProgression()
+    func monitor(_ webView: WKWebView)
+}
+
+// MARK: - Основной загрузчик веб-представления
+
+/// Класс для управления загрузкой и состоянием веб-представления
+final class EagleWebLoader: NSObject, ObservableObject, WebLoadable, ProgressMonitoring {
+    // MARK: - Свойства
+
+  @Published var state: EagleWebStatus = .standby
+
+    let resource: URL
+    private var cancellables = Set<AnyCancellable>()
+    private var progressPublisher = PassthroughSubject<Double, Never>()
+    private var webViewProvider: (() -> WKWebView)?
+
+    // MARK: - Инициализация
+
+    init(resourceURL: URL) {
+        self.resource = resourceURL
+        super.init()
+        observeProgression()
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if !didStart { callback(.progressing(progress: 0.0)) }
+    // MARK: - Публичные методы
+
+    /// Привязка веб-представления к загрузчику
+    func attachWebView(factory: @escaping () -> WKWebView) {
+        webViewProvider = factory
+        triggerLoad()
     }
 
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        didStart = false
+    /// Установка доступности подключения
+    func setConnectivity(_ available: Bool) {
+        switch (available, state) {
+        case (true, .noConnection):
+            triggerLoad()
+        case (false, _):
+            publish(.noConnection)
+        default:
+            break
+        }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        callback(.finished)
+    // MARK: - Приватные методы загрузки
+
+    /// Запуск загрузки веб-представления
+    private func triggerLoad() {
+        guard let webView = webViewProvider?() else { return }
+
+        let request = URLRequest(url: resource, timeoutInterval: 12)
+        publish(.progressing(progress: 0))
+
+        webView.navigationDelegate = self
+        webView.load(request)
+        monitor(webView)
     }
 
+    // MARK: - Методы мониторинга
+
+    func observeProgression() {
+        progressPublisher
+            .removeDuplicates()
+            .sink { [weak self] progress in
+                guard let self else { return }
+                let newState: EagleWebStatus = progress < 1.0 ? .progressing(progress: progress) : .finished
+                self.publish(newState)
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Мониторинг прогресса веб-представления
+    func monitor(_ webView: WKWebView) {
+        webView.publisher(for: \.estimatedProgress)
+            .sink { [weak self] progress in
+                self?.progressPublisher.send(progress)
+            }
+            .store(in: &cancellables)
+    }
+}
+
+// MARK: - Расширение для обработки навигации
+
+extension EagleWebLoader: WKNavigationDelegate {
+    /// Обработка ошибок при навигации
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        callback(.failure(reason: error.localizedDescription))
+        handleNavigationError(error)
     }
 
+    /// Обработка ошибок при provisional навигации
     func webView(
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
-        callback(.failure(reason: error.localizedDescription))
+        handleNavigationError(error)
     }
 
-    func webView(
-        _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-    ) {
-        if navigationAction.navigationType == .other && webView.url != nil {
-            didStart = true
+    // MARK: - Приватные методы обработки ошибок
+
+    /// Обобщенный метод обработки ошибок навигации
+    private func handleNavigationError(_ error: Error) {
+        publish(.failure(reason: error.localizedDescription))
+    }
+}
+
+// MARK: - Расширения для улучшения функциональности
+
+extension EagleWebLoader {
+    /// Создание загрузчика с безопасным URL
+    convenience init?(urlString: String) {
+        guard let url = URL(string: urlString) else { return nil }
+        self.init(resourceURL: url)
+    }
+
+    func publish(_ newState: EagleWebStatus) {
+        updateState(newState)
+    }
+}
+
+// MARK: - Private helpers
+
+private extension EagleWebLoader {
+    func updateState(_ newState: EagleWebStatus) {
+        DispatchQueue.main.async {
+            self.state = newState
         }
-        decisionHandler(.allow)
-    }
-
-    // MARK: - WKUIDelegate методы для поддержки камеры и микрофона
-
-    func webView(
-        _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-        initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
-        decisionHandler: @escaping (WKPermissionDecision) -> Void
-    ) {
-        // Автоматически разрешаем доступ к камере и микрофону
-        decisionHandler(.grant)
-    }
-
-    @available(iOS 15.0, *)
-    func webView(
-        _ webView: WKWebView,
-        requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin,
-        initiatedByFrame frame: WKFrameInfo,
-        decisionHandler: @escaping (WKPermissionDecision) -> Void
-    ) {
-        decisionHandler(.grant)
-    }
-
-    func webView(
-        _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void
-    ) {
-        completionHandler()
-    }
-
-    func webView(
-        _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-        initiatedByFrame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void
-    ) {
-        completionHandler(true)
     }
 }

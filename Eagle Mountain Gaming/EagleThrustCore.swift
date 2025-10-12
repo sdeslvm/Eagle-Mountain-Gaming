@@ -1,52 +1,130 @@
 import Foundation
 import SwiftUI
+import WebKit
 
-struct EagleEntryScreen: View {
-    @StateObject private var loader: EagleWebLoader
+// MARK: - Протоколы
 
-    init(loader: EagleWebLoader) {
-        _loader = StateObject(wrappedValue: loader)
-    }
+/// Протокол для состояний загрузки с расширенной функциональностью
+protocol EagleLoadStateRepresentable {
+    var type: EagleLoadState.StateType { get }
+    var percent: Double? { get }
+    var error: String? { get }
 
-    var body: some View {
-        ZStack {
-            EagleWebViewBox(loader: loader)
-                .opacity(loader.state == .finished ? 1 : 0.5)
-            switch loader.state {
-            case .progressing(let percent):
-                EagleProgressIndicator(value: percent)
-            case .failure(let err):
-                EagleErrorIndicator(err: err)  // err теперь String
-            case .noConnection:
-                EagleOfflineIndicator()
-            default:
-                EmptyView()
+    func isEqual(to other: Self) -> Bool
+}
+
+// MARK: - Улучшенная структура состояния загрузки
+
+/// Структура для представления состояний веб-загрузки
+struct EagleLoadState: Equatable, EagleLoadStateRepresentable {
+    // MARK: - Перечисление типов состояний
+
+    /// Типы состояний загрузки с порядковым номером
+    enum StateType: Int, CaseIterable {
+        case idle = 0
+        case progress
+        case success
+        case error
+        case offline
+
+        /// Человекочитаемое описание состояния
+        var description: String {
+            switch self {
+            case .idle: return "Ожидание"
+            case .progress: return "Загрузка"
+            case .success: return "Успешно"
+            case .error: return "Ошибка"
+            case .offline: return "Нет подключения"
             }
         }
     }
+
+    // MARK: - Свойства
+
+    let type: StateType
+    let percent: Double?
+    let error: String?
+
+    // MARK: - Статические конструкторы
+
+    /// Создание состояния простоя
+    static func idle() -> EagleLoadState {
+        EagleLoadState(type: .idle, percent: nil, error: nil)
+    }
+
+    /// Создание состояния прогресса
+    static func progress(_ percent: Double) -> EagleLoadState {
+        EagleLoadState(type: .progress, percent: percent, error: nil)
+    }
+
+    /// Создание состояния успеха
+    static func success() -> EagleLoadState {
+        EagleLoadState(type: .success, percent: nil, error: nil)
+    }
+
+    /// Создание состояния ошибки
+    static func error(_ err: String) -> EagleLoadState {
+        EagleLoadState(type: .error, percent: nil, error: err)
+    }
+
+    /// Создание состояния отсутствия подключения
+    static func offline() -> EagleLoadState {
+        EagleLoadState(type: .offline, percent: nil, error: nil)
+    }
+
+    // MARK: - Методы сравнения
+
+    /// Пользовательская реализация сравнения
+    func isEqual(to other: EagleLoadState) -> Bool {
+        guard type == other.type else { return false }
+
+        switch type {
+        case .progress:
+            return percent == other.percent
+        case .error:
+            return error == other.error
+        default:
+            return true
+        }
+    }
+
+    // MARK: - Реализация Equatable
+
+    static func == (lhs: EagleLoadState, rhs: EagleLoadState) -> Bool {
+        lhs.isEqual(to: rhs)
+    }
 }
 
-private struct EagleProgressIndicator: View {
-    let value: Double
-    var body: some View {
-        GeometryReader { geo in
-            EagleLoadingOverlay(progress: value)
-                .frame(width: geo.size.width, height: geo.size.height)
-                .background(Color.black)
+// MARK: - Расширения для улучшения функциональности
+
+extension EagleLoadState {
+    /// Проверка текущего состояния
+    var isLoading: Bool {
+        type == .progress
+    }
+
+    /// Проверка успешного состояния
+    var isSuccessful: Bool {
+        type == .success
+    }
+
+    /// Проверка состояния ошибки
+    var hasError: Bool {
+        type == .error
+    }
+}
+
+// MARK: - Расширение для отладки
+
+extension EagleLoadState: CustomStringConvertible {
+    /// Строковое представление состояния
+    var description: String {
+        switch type {
+        case .idle: return "Состояние: Ожидание"
+        case .progress: return "Состояние: Загрузка (\(percent?.formatted() ?? "0")%)"
+        case .success: return "Состояние: Успешно"
+        case .error: return "Состояние: Ошибка (\(error ?? "Неизвестная ошибка"))"
+        case .offline: return "Состояние: Нет подключения"
         }
     }
 }
-
-private struct EagleErrorIndicator: View {
-    let err: String  // было Error, стало String
-    var body: some View {
-        Text("Ошибка: \(err)").foregroundColor(.red)
-    }
-}
-
-private struct EagleOfflineIndicator: View {
-    var body: some View {
-        Text("Нет соединения").foregroundColor(.gray)
-    }
-}
-

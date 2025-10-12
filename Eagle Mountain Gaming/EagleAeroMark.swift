@@ -1,131 +1,140 @@
-import Foundation
 import SwiftUI
+import UIKit
 import WebKit
 
-// MARK: - Протоколы
+// MARK: - Протоколы и расширения
 
-/// Протокол для состояний загрузки с расширенной функциональностью
-protocol EagleLoadStateRepresentable {
-    var type: EagleLoadState.StateType { get }
-    var percent: Double? { get }
-    var error: String? { get }
-
-    func isEqual(to other: Self) -> Bool
+/// Протокол для создания градиентных представлений
+protocol GradientProviding {
+    func createGradientLayer() -> CAGradientLayer
 }
 
-// MARK: - Улучшенная структура состояния загрузки
+// MARK: - Улучшенный контейнер с градиентом
 
-/// Структура для представления состояний веб-загрузки
-struct EagleLoadState: Equatable, EagleLoadStateRepresentable {
-    // MARK: - Перечисление типов состояний
+/// Кастомный контейнер с градиентным фоном
+final class GradientContainerView: UIView, GradientProviding {
+    // MARK: - Приватные свойства
 
-    /// Типы состояний загрузки с порядковым номером
-    enum StateType: Int, CaseIterable {
-        case idle = 0
-        case progress
-        case success
-        case error
-        case offline
+    private let gradientLayer = CAGradientLayer()
 
-        /// Человекочитаемое описание состояния
-        var description: String {
-            switch self {
-            case .idle: return "Ожидание"
-            case .progress: return "Загрузка"
-            case .success: return "Успешно"
-            case .error: return "Ошибка"
-            case .offline: return "Нет подключения"
-            }
-        }
+    // MARK: - Инициализаторы
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupView()
     }
 
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setupView()
+    }
+
+    // MARK: - Методы настройки
+
+    private func setupView() {
+        layer.insertSublayer(createGradientLayer(), at: 0)
+    }
+
+    /// Создание градиентного слоя
+    func createGradientLayer() -> CAGradientLayer {
+        let layer = CAGradientLayer()
+        layer.colors = [
+            UIColor(hex: "#1BD8FD").cgColor,
+            UIColor(hex: "#0FC9FA").cgColor,
+        ]
+        layer.startPoint = CGPoint(x: 0, y: 0)
+        layer.endPoint = CGPoint(x: 1, y: 1)
+        return layer
+    }
+
+    // MARK: - Обновление слоя
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradientLayer.frame = bounds
+    }
+}
+
+// MARK: - Расширения для цветов
+
+extension UIColor {
+    /// Инициализатор цвета из HEX-строки с улучшенной обработкой
+    convenience init(hex hexString: String) {
+        let sanitizedHex =
+            hexString
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+            .uppercased()
+
+        var colorValue: UInt64 = 0
+        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
+
+        let redComponent = CGFloat((colorValue & 0xFF0000) >> 16) / 255.0
+        let greenComponent = CGFloat((colorValue & 0x00FF00) >> 8) / 255.0
+        let blueComponent = CGFloat(colorValue & 0x0000FF) / 255.0
+
+        self.init(red: redComponent, green: greenComponent, blue: blueComponent, alpha: 1.0)
+    }
+}
+
+// MARK: - Представление веб-вида
+
+struct EagleWebViewBox: UIViewControllerRepresentable {
     // MARK: - Свойства
+    @ObservedObject var loader: EagleWebLoader
+    var defaultOrientations: UIInterfaceOrientationMask = .landscape
 
-    let type: StateType
-    let percent: Double?
-    let error: String?
+    // MARK: - Координатор
 
-    // MARK: - Статические конструкторы
-
-    /// Создание состояния простоя
-    static func idle() -> EagleLoadState {
-        EagleLoadState(type: .idle, percent: nil, error: nil)
-    }
-
-    /// Создание состояния прогресса
-    static func progress(_ percent: Double) -> EagleLoadState {
-        EagleLoadState(type: .progress, percent: percent, error: nil)
-    }
-
-    /// Создание состояния успеха
-    static func success() -> EagleLoadState {
-        EagleLoadState(type: .success, percent: nil, error: nil)
-    }
-
-    /// Создание состояния ошибки
-    static func error(_ err: String) -> EagleLoadState {
-        EagleLoadState(type: .error, percent: nil, error: err)
-    }
-
-    /// Создание состояния отсутствия подключения
-    static func offline() -> EagleLoadState {
-        EagleLoadState(type: .offline, percent: nil, error: nil)
-    }
-
-    // MARK: - Методы сравнения
-
-    /// Пользовательская реализация сравнения
-    func isEqual(to other: EagleLoadState) -> Bool {
-        guard type == other.type else { return false }
-
-        switch type {
-        case .progress:
-            return percent == other.percent
-        case .error:
-            return error == other.error
-        default:
-            return true
+    func makeCoordinator() -> EagleWebCoordinator {
+        EagleWebCoordinator { [weak loader] status in
+            loader?.publish(status)
         }
     }
 
-    // MARK: - Реализация Equatable
+    // MARK: - Создание представлений
 
-    static func == (lhs: EagleLoadState, rhs: EagleLoadState) -> Bool {
-        lhs.isEqual(to: rhs)
+    func makeUIViewController(context: Context) -> EagleBaseWebViewController {
+        let configuration = createWebViewConfiguration()
+        return EagleBaseWebViewController(
+            defaultOrientations: defaultOrientations,
+            loader: loader,
+            coordinator: context.coordinator,
+            configuration: configuration
+        )
+    }
+
+    func updateUIViewController(_ uiViewController: EagleBaseWebViewController, context: Context) {
+        // Left intentionally blank; loader drives updates.
+    }
+
+    // MARK: - Приватные методы настройки
+
+    private func createWebViewConfiguration() -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+
+        // Включаем поддержку медиа-функций
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+
+        // Настройки для доступа к камере и микрофону
+        let preferences = WKWebpagePreferences()
+        preferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences = preferences
+
+        // Additional tuning for smoother loading
+        configuration.suppressesIncrementalRendering = false
+
+        return configuration
     }
 }
 
-// MARK: - Расширения для улучшения функциональности
+// MARK: - Расширение для типов данных
 
-extension EagleLoadState {
-    /// Проверка текущего состояния
-    var isLoading: Bool {
-        type == .progress
-    }
-
-    /// Проверка успешного состояния
-    var isSuccessful: Bool {
-        type == .success
-    }
-
-    /// Проверка состояния ошибки
-    var hasError: Bool {
-        type == .error
-    }
+extension String {
+    static let diskCache = WKWebsiteDataTypeDiskCache
+    static let memoryCache = WKWebsiteDataTypeMemoryCache
+    static let cookies = WKWebsiteDataTypeCookies
+    static let localStorage = WKWebsiteDataTypeLocalStorage
 }
-
-// MARK: - Расширение для отладки
-
-extension EagleLoadState: CustomStringConvertible {
-    /// Строковое представление состояния
-    var description: String {
-        switch type {
-        case .idle: return "Состояние: Ожидание"
-        case .progress: return "Состояние: Загрузка (\(percent?.formatted() ?? "0")%)"
-        case .success: return "Состояние: Успешно"
-        case .error: return "Состояние: Ошибка (\(error ?? "Неизвестная ошибка"))"
-        case .offline: return "Состояние: Нет подключения"
-        }
-    }
-}
-

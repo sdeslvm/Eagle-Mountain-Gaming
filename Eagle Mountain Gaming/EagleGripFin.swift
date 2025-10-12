@@ -1,62 +1,51 @@
 import Foundation
 import SwiftUI
 
-struct ColorUtility {
-    static func convertToColor(hexRepresentation hexString: String) -> Color {
-        let sanitizedHex = hexString.trimmingCharacters(in: .alphanumerics.inverted)
-        var colorValue: UInt64 = 0
-        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
+struct EagleEntryScreen: View {
+    @StateObject private var loader: EagleWebLoader
 
-        let redComponent = Double((colorValue & 0xFF0000) >> 16) / 255.0
-        let greenComponent = Double((colorValue & 0x00FF00) >> 8) / 255.0
-        let blueComponent = Double(colorValue & 0x0000FF) / 255.0
-
-        return Color(red: redComponent, green: greenComponent, blue: blueComponent)
+    init(loader: EagleWebLoader) {
+        _loader = StateObject(wrappedValue: loader)
     }
-
-    static func convertToUIColor(hexRepresentation hexString: String) -> UIColor {
-        let sanitizedHex = hexString.trimmingCharacters(in: .alphanumerics.inverted)
-        var colorValue: UInt64 = 0
-        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
-
-        let redComponent = CGFloat((colorValue & 0xFF0000) >> 16) / 255.0
-        let greenComponent = CGFloat((colorValue & 0x00FF00) >> 8) / 255.0
-        let blueComponent = CGFloat(colorValue & 0x0000FF) / 255.0
-
-        return UIColor(red: redComponent, green: greenComponent, blue: blueComponent, alpha: 1.0)
-    }
-}
-
-struct EagleGameInitialView: View {
-    private var gameResourceURL: URL { URL(string: "https://eaglmount.top/find")! }
 
     var body: some View {
         ZStack {
-            Color(hex: "#000")
-                .ignoresSafeArea()
-            EagleEntryScreen(loader: .init(resourceURL: gameResourceURL))
+            EagleWebViewBox(loader: loader)
+                .opacity(loader.state == .finished ? 1 : 0.5)
+            switch loader.state {
+            case .progressing(let percent):
+                EagleProgressIndicator(value: percent)
+            case .failure(let err):
+                EagleErrorIndicator(err: err)  // err теперь String
+            case .noConnection:
+                EagleOfflineIndicator()
+            default:
+                EmptyView()
+            }
         }
     }
 }
 
-#Preview {
-    EagleGameInitialView()
-}
-
-extension Color {
-    init(hex hexValue: String) {
-        let sanitizedHex = hexValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "#", with: "")
-        var colorValue: UInt64 = 0
-        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
-
-        self.init(
-            .sRGB,
-            red: Double((colorValue >> 16) & 0xFF) / 255.0,
-            green: Double((colorValue >> 8) & 0xFF) / 255.0,
-            blue: Double(colorValue & 0xFF) / 255.0,
-            opacity: 1.0
-        )
+private struct EagleProgressIndicator: View {
+    let value: Double
+    var body: some View {
+        GeometryReader { geo in
+            EagleLoadingOverlay(progress: value)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .background(Color.black)
+        }
     }
 }
 
+private struct EagleErrorIndicator: View {
+    let err: String  // было Error, стало String
+    var body: some View {
+        Text("Ошибка: \(err)").foregroundColor(.red)
+    }
+}
+
+private struct EagleOfflineIndicator: View {
+    var body: some View {
+        Text("Нет соединения").foregroundColor(.gray)
+    }
+}
