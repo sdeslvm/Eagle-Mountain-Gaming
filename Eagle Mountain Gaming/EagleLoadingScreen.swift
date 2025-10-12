@@ -29,9 +29,11 @@ struct EagleLoadingOverlay: View, ProgressDisplayable {
                     Spacer()
                     // Rotating neon ring accent
                     ZStack {
+                        let minSide = min(geo.size.width, geo.size.height)
+                        let isLandscape = geo.size.width > geo.size.height
                         Circle()
                             .fill(Color.white.opacity(0.03))
-                            .frame(width: geo.size.width * 0.52, height: geo.size.width * 0.52)
+                            .frame(width: minSide * 0.52, height: minSide * 0.52)
                         Circle()
                             .stroke(
                                 AngularGradient(
@@ -45,7 +47,7 @@ struct EagleLoadingOverlay: View, ProgressDisplayable {
                                     center: .center
                                 ), lineWidth: 8
                             )
-                            .frame(width: geo.size.width * 0.44, height: geo.size.width * 0.44)
+                            .frame(width: minSide * 0.44, height: minSide * 0.44)
                             .rotationEffect(.degrees(spin ? 360 : 0))
                             .animation(.linear(duration: 6).repeatForever(autoreverses: false), value: spin)
                             .shadow(color: Color(hex: "#00D4FF").opacity(0.35), radius: 20)
@@ -59,10 +61,10 @@ struct EagleLoadingOverlay: View, ProgressDisplayable {
                                     ]),
                                     center: .center,
                                     startRadius: 0,
-                                    endRadius: geo.size.width * 0.25
+                                    endRadius: minSide * 0.25
                                 )
                             )
-                            .frame(width: geo.size.width * 0.32, height: geo.size.width * 0.32)
+                            .frame(width: minSide * 0.32, height: minSide * 0.32)
                             .scaleEffect(pulse ? 1.06 : 0.9)
                             .animation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: pulse)
                     }
@@ -70,13 +72,13 @@ struct EagleLoadingOverlay: View, ProgressDisplayable {
                         pulse = true
                         spin = true
                     }
-                    .padding(.bottom, 28)
+                    .padding(.bottom, (geo.size.width > geo.size.height) ? 8 : 28)
 
                     // Copy + Progress
                     VStack(spacing: 16) {
                         // Gradient title
                         Text("Preparing the Eagle...")
-                            .font(.system(size: 28, weight: .semibold))
+                            .font(.system(size: (geo.size.width > geo.size.height) ? 22 : 28, weight: .semibold))
                             .foregroundStyle(LinearGradient(
                                 colors: [Color(hex: "#EAF6FF"), Color(hex: "#A5B4FC")],
                                 startPoint: .topLeading,
@@ -85,20 +87,27 @@ struct EagleLoadingOverlay: View, ProgressDisplayable {
                             .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
 
                         Text("Sharpening claws • Fueling thrusters • Calibrating sensors")
-                            .font(.system(size: 14, weight: .regular))
+                            .font(.system(size: (geo.size.width > geo.size.height) ? 13 : 14, weight: .regular))
                             .foregroundColor(.white.opacity(0.85))
                             .multilineTextAlignment(.center)
+                            .minimumScaleFactor(0.8)
                             .padding(.horizontal, 16)
 
                         VStack(spacing: 10) {
                             EagleProgressBar(value: progress)
-                                .frame(width: geo.size.width * 0.6, height: 12)
+                                .frame(
+                                    width: min(
+                                        geo.size.width * ((geo.size.width > geo.size.height) ? 0.5 : 0.7),
+                                        min(geo.size.width, geo.size.height) * 0.8
+                                    ),
+                                    height: (geo.size.width > geo.size.height) ? 10 : 12
+                                )
                             Text("Loading \(progressPercentage)%")
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundColor(.white.opacity(0.9))
                         }
                     }
-                    .padding(18)
+                    .padding((geo.size.width > geo.size.height) ? 14 : 18)
                     .background(.ultraThinMaterial)
                     .cornerRadius(16)
                     .overlay(
@@ -112,7 +121,7 @@ struct EagleLoadingOverlay: View, ProgressDisplayable {
                                 endPoint: .bottomTrailing
                             ), lineWidth: 1)
                     )
-                    .padding(.bottom, geo.size.height * 0.16)
+                    .padding(.bottom, (geo.size.width > geo.size.height) ? 12 : geo.size.height * 0.12)
                     Spacer()
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -136,29 +145,33 @@ struct EagleBackground: View, BackgroundProviding {
             .ignoresSafeArea()
 
             // Moving light beams
-            ForEach(0..<3, id: \.self) { idx in
-                Rectangle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.0),
-                                Color(hex: "#6EE7F9").opacity(0.18),
-                                Color.white.opacity(0.0),
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
+            GeometryReader { proxy in
+                let w = proxy.size.width
+                let h = proxy.size.height
+                ForEach(0..<3, id: \.self) { idx in
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.0),
+                                    Color(hex: "#6EE7F9").opacity(0.18),
+                                    Color.white.opacity(0.0),
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
                         )
-                    )
-                    .frame(width: 220, height: UIScreen.main.bounds.height * 1.4)
-                    .rotationEffect(.degrees(Double(idx) * 18))
-                    .offset(x: animate ? 420 : -420)
-                    .blendMode(.screen)
-                    .animation(
-                        .linear(duration: 6 + Double(idx) * 1.2)
-                            .repeatForever(autoreverses: false)
-                            .delay(Double(idx) * 0.6),
-                        value: animate
-                    )
+                        .frame(width: max(160, w * 0.18), height: h * 1.4)
+                        .rotationEffect(.degrees(Double(idx) * 18))
+                        .offset(x: animate ? w : -w)
+                        .blendMode(.screen)
+                        .animation(
+                            .linear(duration: 6 + Double(idx) * 1.2)
+                                .repeatForever(autoreverses: false)
+                                .delay(Double(idx) * 0.6),
+                            value: animate
+                        )
+                }
             }
 
             // Subtle star field
